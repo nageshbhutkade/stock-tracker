@@ -1,0 +1,316 @@
+<section class="card" aria-labelledby="picks-title">
+  <header class="panel-head">
+    <div>
+      <h2 id="picks-title">Top picks</h2>
+      <p class="sub">
+        @if (result()?.computedAt; as at) {
+          {{ result()!.universeLabel }} · updated {{ at | date: 'd MMM, h:mm a' }}
+        } @else {
+          Low-risk uptrends, ranked on 2 years of daily prices
+        }
+      </p>
+    </div>
+    <button type="button" class="btn" (click)="store.rescan()" [disabled]="store.scanning()">
+      @if (store.scanning()) {
+        <span class="spinner" aria-hidden="true"></span> Scanning…
+      } @else {
+        ↻ Rescan
+      }
+    </button>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="tablist" aria-label="Index">
+      @for (u of universes; track u.id) {
+        <button
+          type="button"
+          role="tab"
+          [class.on]="universe() === u.id"
+          [attr.aria-selected]="universe() === u.id"
+          [title]="u.hint"
+          (click)="setUniverse(u.id)"
+        >
+          {{ u.label }}
+          @if (flagCount()[u.id]) {
+            <span class="dot-count">{{ flagCount()[u.id] }}</span>
+          }
+        </button>
+      }
+    </div>
+    <div class="seg" role="tablist" aria-label="Holding period">
+      @for (h of horizons; track h.id) {
+        <button
+          type="button"
+          role="tab"
+          [class.on]="horizon() === h.id"
+          [attr.aria-selected]="horizon() === h.id"
+          (click)="setHorizon(h.id)"
+        >
+          {{ h.label }} <small>{{ h.hint }}</small>
+          @if (flagCount()[h.id]) {
+            <span class="dot-count">{{ flagCount()[h.id] }}</span>
+          }
+        </button>
+      }
+    </div>
+  </div>
+
+  @if (store.offline() && !result()) {
+    <p class="notice bad">Cannot reach the backend. Is Spring Boot running on port 8080?</p>
+  } @else {
+    @let s = summary();
+    <dl class="kpis">
+      <div>
+        <dt>Passed all checks</dt>
+        <dd>
+          {{ s.passed }}<small> / {{ s.scanned || '–' }}</small>
+        </dd>
+      </div>
+      <div>
+        <dt>
+          {{ weekly() ? 'Past 3% weeks' : 'Past 5% months' }} <span class="muted">(avg)</span>
+        </dt>
+        <dd>{{ s.hitRate == null ? '–' : (s.hitRate | number: '1.0-0') + '%' }}</dd>
+      </div>
+      <div>
+        <dt>Reward : risk <span class="muted">(avg)</span></dt>
+        <dd>{{ s.rewardToRisk == null ? '–' : (s.rewardToRisk | number: '1.1-1') }}</dd>
+      </div>
+      <div>
+        <dt>News flags</dt>
+        <dd class="flags">
+          <span class="pos">▲ {{ s.good }}</span
+          ><span class="neg">▼ {{ s.bad }}</span>
+        </dd>
+      </div>
+    </dl>
+
+    @if (!result() || (result()!.status === 'running' && !result()!.picks.length)) {
+      <div class="skeleton" aria-busy="true" aria-label="Analysing stocks">
+        @for (i of skeleton; track i) {
+          <div class="sk-row"></div>
+        }
+        <p class="muted center">
+          Analysing {{ universe() === 'NIFTY50' ? '50' : '25' }} stocks with live prices…
+        </p>
+      </div>
+    } @else if (result()!.status === 'unavailable') {
+      <p class="notice bad">The data source didn't respond. Try Rescan in a minute.</p>
+    } @else if (!picks().length) {
+      <p class="notice">
+        No {{ result()!.universeLabel }} stock passes every low-risk check for a
+        {{ weekly() ? 'weekly' : 'monthly' }}
+        hold right now. That's a signal to wait, not to force a trade.
+      </p>
+    } @else {
+      <div class="table-wrap">
+        <table class="picks">
+          <thead>
+            <tr>
+              <th class="c-rank" [attr.aria-sort]="ariaSort('rank')">
+                <button type="button" class="sort" (click)="sortBy('rank')">
+                  #<i>{{ arrow('rank') }}</i>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('symbol')">
+                <button type="button" class="sort" (click)="sortBy('symbol')">
+                  Stock<i>{{ arrow('symbol') }}</i>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('flag')" title="Recent news or a sudden price move">
+                <button type="button" class="sort" (click)="sortBy('flag')">
+                  News<i>{{ arrow('flag') }}</i>
+                </button>
+              </th>
+              <th class="num" [attr.aria-sort]="ariaSort('price')">
+                <button type="button" class="sort" (click)="sortBy('price')">
+                  Price<i>{{ arrow('price') }}</i>
+                </button>
+              </th>
+              <th
+                class="c-range"
+                [attr.aria-sort]="ariaSort('upside')"
+                title="Stop-loss on the left, target on the right, today's price marked"
+              >
+                <button type="button" class="sort" (click)="sortBy('upside')">
+                  Stop-loss → Target<i>{{ arrow('upside') }}</i>
+                </button>
+              </th>
+              <th
+                class="num"
+                [attr.aria-sort]="ariaSort('hitRate')"
+                [title]="
+                  weekly()
+                    ? '% of past weeks (last 2 years) with a 3%+ gain'
+                    : '% of past months (last 2 years) with a 5%+ gain'
+                "
+              >
+                <button type="button" class="sort" (click)="sortBy('hitRate')">
+                  {{ weekly() ? 'Past 3% weeks' : 'Past 5% months' }}<i>{{ arrow('hitRate') }}</i>
+                </button>
+              </th>
+              <th class="num hide-md" [attr.aria-sort]="ariaSort('trend')">
+                <button type="button" class="sort" (click)="sortBy('trend')">
+                  {{ weekly() ? '1M' : '6M' }} return<i>{{ arrow('trend') }}</i>
+                </button>
+              </th>
+              <th
+                class="num hide-md"
+                [attr.aria-sort]="ariaSort('volatility')"
+                title="Annualised volatility: lower means smaller daily swings"
+              >
+                <button type="button" class="sort" (click)="sortBy('volatility')">
+                  Volatility<i>{{ arrow('volatility') }}</i>
+                </button>
+              </th>
+              <th [attr.aria-sort]="ariaSort('risk')">
+                <button type="button" class="sort" (click)="sortBy('risk')">
+                  Risk<i>{{ arrow('risk') }}</i>
+                </button>
+              </th>
+              <th><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of picks(); track p.key) {
+              @let price = livePrice(p);
+              @let trend = weekly() ? p.return1m : p.return6m;
+              @let flag = store.flags()[p.key];
+              <tr
+                class="row"
+                (click)="toggle(p.key)"
+                [class.open]="expanded() === p.key"
+                [attr.aria-expanded]="expanded() === p.key"
+              >
+                <td class="c-rank muted" data-label="#">{{ p.rank }}</td>
+                <td class="c-stock" data-label="Stock">
+                  <span class="sym">{{ p.symbol }}</span>
+                  <span class="name"
+                    >{{ shortName(p.name) }}
+                    @if (p.industry) {
+                      · {{ p.industry }}
+                    }
+                  </span>
+                </td>
+                <td data-label="News"><app-flag-badge [flag]="flag" /></td>
+                <td class="num" data-label="Price">
+                  <span class="strong">₹{{ price | number: '1.2-2' }}</span>
+                  <small
+                    class="block"
+                    [class.pos]="p.change1d >= 0.05"
+                    [class.neg]="p.change1d <= -0.05"
+                    [class.muted]="p.change1d > -0.05 && p.change1d < 0.05"
+                  >
+                    {{ p.change1d > 0 ? '+' : '' }}{{ p.change1d | number: '1.1-1' }}% today
+                  </small>
+                </td>
+                <td class="c-range" data-label="Stop → Target">
+                  <app-price-range [stop]="p.stopLoss" [price]="price" [target]="p.target" />
+                  <span class="ends">
+                    <span class="neg">₹{{ p.stopLoss | number: '1.0-0' }}</span>
+                    <span class="pos"
+                      >₹{{ p.target | number: '1.0-0' }}
+                      <b>+{{ upside(p) | number: '1.1-1' }}%</b></span
+                    >
+                  </span>
+                </td>
+                <td class="num" data-label="Hit rate">
+                  <span class="strong">{{ p.hitRate | number: '1.0-0' }}%</span>
+                  <span class="meter" aria-hidden="true"
+                    ><span [style.width.%]="p.hitRate"></span
+                  ></span>
+                </td>
+                <td
+                  class="num hide-md"
+                  data-label="Return"
+                  [class.pos]="trend > 0"
+                  [class.neg]="trend < 0"
+                >
+                  {{ trend > 0 ? '+' : '' }}{{ trend | number: '1.1-1' }}%
+                </td>
+                <td class="num hide-md muted" data-label="Volatility">
+                  {{ p.volatility | number: '1.0-0' }}%
+                </td>
+                <td data-label="Risk">
+                  <span class="risk" [class.low]="p.risk === 'Low'">{{ p.risk }}</span>
+                </td>
+                <td class="c-act">
+                  @if (watchlist.keys().has(p.key)) {
+                    <span class="muted small">✓ Watching</span>
+                  } @else {
+                    <button type="button" class="btn ghost sm" (click)="addToWatchlist(p, $event)">
+                      + Watch
+                    </button>
+                  }
+                </td>
+              </tr>
+              @if (expanded() === p.key) {
+                <tr class="detail">
+                  <td colspan="10">
+                    <div class="detail-grid">
+                      <div>
+                        <h4>Why it was picked</h4>
+                        <ul class="ticks">
+                          @for (reason of p.reasons; track reason) {
+                            <li>{{ reason }}</li>
+                          }
+                        </ul>
+                        <p class="facts">
+                          <span
+                            >RSI <b>{{ p.rsi14 | number: '1.0-0' }}</b></span
+                          >
+                          <span
+                            >Reward : risk <b>{{ p.rewardToRisk | number: '1.1-1' }}</b></span
+                          >
+                          <span
+                            >Worst fall <b>{{ p.maxDrawdown | number: '1.1-1' }}%</b></span
+                          >
+                          <span
+                            >Volatility <b>{{ p.volatility | number: '1.0-0' }}%</b></span
+                          >
+                        </p>
+                      </div>
+                      <div>
+                        @if (flag) {
+                          <app-flag-details [flag]="flag" />
+                        } @else {
+                          <h4>News</h4>
+                          <p class="muted">No strong news or sudden move in the last 3 days.</p>
+                        }
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (result(); as r) {
+      <details class="method">
+        <summary>How these are picked</summary>
+        <ul>
+          @for (c of r.criteria; track c) {
+            <li>{{ c }}</li>
+          }
+          <li>
+            News flags: the last 3 days of Google News headlines naming the company, scored good or
+            bad from finance terms, plus any 3%+ move in a day. Only strong signals raise a flag.
+            Click a row for the headlines.
+          </li>
+        </ul>
+      </details>
+    }
+  }
+
+  <p class="disclaimer">
+    Ranked on past price behaviour, not a promise of profit: even top picks hit their target in
+    under half of past
+    {{ weekly() ? 'weeks' : 'months'
+    }}{{ universe() === 'MIDCAP_SELECT' ? ', and midcaps swing harder than large caps' : '' }}. News
+    flags read headlines only. Use the stop-loss, spread your money, and do your own research. Not
+    investment advice.
+  </p>
+</section>

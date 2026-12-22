@@ -1,0 +1,16 @@
+# Backend
+backend/target/
+backend/data/
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+# Secrets
+.env
+*.env
+# IDE
+.idea/
+*.iml
+
+# deploy build artefact
+deploy/app.jar

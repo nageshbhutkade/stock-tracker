@@ -1,0 +1,39 @@
+# Backend on the Oracle VM: the Spring Boot app, plus Caddy in front for automatic HTTPS.
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    volumes:
+      - data:/data            # H2 database: survives restarts and redeploys
+    expose:
+      - "8080"                # reachable only through Caddy, not from the internet
+    mem_limit: 768m
+    restart: unless-stopped
+    healthcheck:
+      # bash's /dev/tcp: the JRE image has no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"               # needed for the Let's Encrypt certificate challenge
+      - "443:443"
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data      # keeps the HTTPS certificate
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

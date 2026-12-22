@@ -1,0 +1,12 @@
+# HTTPS for the backend. SITE_HOST is a free sslip.io name made from the VM's public IP
+# (e.g. 152-67-10-20.sslip.io), so no domain purchase is needed; Caddy gets and renews the
+# Let's Encrypt certificate itself. WebSocket traffic (/ws) is proxied automatically.
+{$SITE_HOST} {
+	encode gzip
+	reverse_proxy app:8080
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}

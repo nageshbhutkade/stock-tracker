@@ -1,0 +1,65 @@
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.add {
+  display: flex;
+  gap: 8px;
+  input {
+    width: 170px;
+    text-transform: uppercase;
+    &::placeholder {
+      text-transform: none;
+    }
+  }
+  @media (max-width: 600px) {
+    width: 100%;
+    input {
+      flex: 1;
+      width: auto;
+    }
+  }
+}
+.exch {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+tr.clickable {
+  cursor: pointer;
+}
+tr.open {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+tr.detail td {
+  background: var(--bg);
+  white-space: normal;
+  padding: 14px 18px;
+}
+.price {
+  border-radius: 6px;
+}
+.flash-up {
+  animation: flash-up 0.8s ease-out;
+}
+.flash-down {
+  animation: flash-down 0.8s ease-out;
+}
+@keyframes flash-up {
+  from {
+    background: var(--up-bg);
+  }
+}
+@keyframes flash-down {
+  from {
+    background: var(--down-bg);
+  }
+}

@@ -1,0 +1,59 @@
+# Default profile: local development. H2 file database, free Yahoo prices, no broker needed.
+server:
+  port: ${PORT:8080}
+
+app:
+  # Comma-separated origins allowed to call the API and open the WebSocket.
+  allowed-origins: ${ALLOWED_ORIGINS:http://localhost:4200}
+  # Shared password for /api and /ws. Empty = open (fine on your own PC; always set it on a server).
+  password: ${APP_PASSWORD:}
+
+marketdata:
+  provider: ${MARKETDATA_PROVIDER:yahoo}   # yahoo (free, real) | mock (fake, offline) | groww (paid)
+  poll-interval: ${MARKETDATA_POLL_INTERVAL:5000}
+  market-hours-only: true
+  groww:
+    access-token: ${GROWW_ACCESS_TOKEN:}
+    api-key: ${GROWW_API_KEY:}
+    api-secret: ${GROWW_API_SECRET:}
+    max-requests-per-second: 8
+
+# Weekly/monthly screener over the Nifty 50 (override the list with screener.universe).
+screener:
+  refresh-interval: ${SCREENER_REFRESH_INTERVAL:1800000}   # ms between scans (30 min)
+
+# Green/red news flags from Google News headlines and sudden price moves.
+news:
+  refresh-interval: ${NEWS_REFRESH_INTERVAL:900000}        # ms between checks (15 min)
+
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/stocktracker;AUTO_SERVER=TRUE
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+---
+# Production (SPRING_PROFILES_ACTIVE=prod): H2 file database on the server's disk, in /data,
+# which the Docker setup keeps on a volume across restarts and redeploys. To use PostgreSQL
+# instead, set DATABASE_URL (jdbc:postgresql://...), DATABASE_USERNAME and DATABASE_PASSWORD.
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${DATABASE_URL:jdbc:h2:file:/data/stocktracker}
+    username: ${DATABASE_USERNAME:sa}
+    password: ${DATABASE_PASSWORD:}
+server:
+  # Behind the HTTPS proxy: trust its X-Forwarded-* headers.
+  forward-headers-strategy: native
