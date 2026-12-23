@@ -66,14 +66,14 @@
           {{ s.passed }}<small> / {{ s.scanned || '–' }}</small>
         </dd>
       </div>
-      <div>
-        <dt>
-          {{ weekly() ? 'Past 3% weeks' : 'Past 5% months' }} <span class="muted">(avg)</span>
-        </dt>
-        <dd>{{ s.hitRate == null ? '–' : (s.hitRate | number: '1.0-0') + '%' }}</dd>
+      <div title="Picks with an entry setup whose live price is inside the buy zone">
+        <dt>Ready to buy</dt>
+        <dd>
+          {{ s.inZone }}<small> / {{ s.total || '–' }} in buy zone</small>
+        </dd>
       </div>
-      <div>
-        <dt>Reward : risk <span class="muted">(avg)</span></dt>
+      <div title="Average reward to risk if bought at the live price">
+        <dt>Reward : risk <span class="muted">(live, avg)</span></dt>
         <dd>{{ s.rewardToRisk == null ? '–' : (s.rewardToRisk | number: '1.1-1') }}</dd>
       </div>
       <div>
@@ -128,6 +128,14 @@
                 </button>
               </th>
               <th
+                [attr.aria-sort]="ariaSort('setup')"
+                title="Entry setup and the price range to buy in. Sorts stocks in their buy zone first."
+              >
+                <button type="button" class="sort" (click)="sortBy('setup')">
+                  Setup · buy zone<i>{{ arrow('setup') }}</i>
+                </button>
+              </th>
+              <th
                 class="c-range"
                 [attr.aria-sort]="ariaSort('upside')"
                 title="Stop-loss on the left, target on the right, today's price marked"
@@ -147,11 +155,6 @@
               >
                 <button type="button" class="sort" (click)="sortBy('hitRate')">
                   {{ weekly() ? 'Past 3% weeks' : 'Past 5% months' }}<i>{{ arrow('hitRate') }}</i>
-                </button>
-              </th>
-              <th class="num hide-md" [attr.aria-sort]="ariaSort('trend')">
-                <button type="button" class="sort" (click)="sortBy('trend')">
-                  {{ weekly() ? '1M' : '6M' }} return<i>{{ arrow('trend') }}</i>
                 </button>
               </th>
               <th
@@ -174,7 +177,7 @@
           <tbody>
             @for (p of picks(); track p.key) {
               @let price = livePrice(p);
-              @let trend = weekly() ? p.return1m : p.return6m;
+              @let zoneNow = zone(p);
               @let flag = store.flags()[p.key];
               <tr
                 class="row"
@@ -204,6 +207,37 @@
                     {{ p.change1d > 0 ? '+' : '' }}{{ p.change1d | number: '1.1-1' }}% today
                   </small>
                 </td>
+                <td class="c-setup" data-label="Setup · buy zone">
+                  <span
+                    class="setup"
+                    [class]="'setup s-' + p.setup.toLowerCase()"
+                    [title]="setups[p.setup].hint"
+                    >{{ setups[p.setup].label }}</span
+                  >
+                  <span class="zone">
+                    ₹{{ p.buyLow | number: '1.0-0' }}–{{ p.buyHigh | number: '1.0-0' }}
+                    <span
+                      class="zone-status"
+                      [class.pos]="zoneNow === 'in' && p.setup !== 'WAIT'"
+                      [class.warn]="zoneNow === 'above'"
+                      [class.muted]="
+                        zoneNow === 'below' || (zoneNow === 'in' && p.setup === 'WAIT')
+                      "
+                    >
+                      @switch (zoneNow) {
+                        @case ('in') {
+                          {{ p.setup === 'WAIT' ? 'in zone, no setup' : '● in zone' }}
+                        }
+                        @case ('above') {
+                          above, wait
+                        }
+                        @case ('below') {
+                          below zone
+                        }
+                      }
+                    </span>
+                  </span>
+                </td>
                 <td class="c-range" data-label="Stop → Target">
                   <app-price-range [stop]="p.stopLoss" [price]="price" [target]="p.target" />
                   <span class="ends">
@@ -219,14 +253,6 @@
                   <span class="meter" aria-hidden="true"
                     ><span [style.width.%]="p.hitRate"></span
                   ></span>
-                </td>
-                <td
-                  class="num hide-md"
-                  data-label="Return"
-                  [class.pos]="trend > 0"
-                  [class.neg]="trend < 0"
-                >
-                  {{ trend > 0 ? '+' : '' }}{{ trend | number: '1.1-1' }}%
                 </td>
                 <td class="num hide-md muted" data-label="Volatility">
                   {{ p.volatility | number: '1.0-0' }}%
@@ -249,6 +275,54 @@
                   <td colspan="10">
                     <div class="detail-grid">
                       <div>
+                        <h4>Trade plan</h4>
+                        <dl class="plan">
+                          <div>
+                            <dt>Setup</dt>
+                            <dd>{{ setups[p.setup].label }}</dd>
+                          </div>
+                          <div>
+                            <dt>Buy between</dt>
+                            <dd>
+                              ₹{{ p.buyLow | number: '1.2-2' }} – ₹{{ p.buyHigh | number: '1.2-2' }}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Stop-loss</dt>
+                            <dd class="neg">
+                              ₹{{ p.stopLoss | number: '1.2-2' }}
+                              <small>−{{ riskPct(p) | number: '1.1-1' }}%</small>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Target</dt>
+                            <dd class="pos">
+                              ₹{{ p.target | number: '1.2-2' }}
+                              <small>+{{ 2 * riskPct(p) | number: '1.1-1' }}%</small>
+                            </dd>
+                          </div>
+                        </dl>
+                        <p class="plan-note">
+                          @if (p.setup === 'WAIT') {
+                            No entry signal yet. Wait for the price to pull back into the buy zone
+                            and hold there.
+                          } @else if (livePrice(p) >= p.target) {
+                            Price is already past the target planned from this zone. Skip it, or
+                            wait for a deeper pullback and a fresh setup.
+                          } @else if (zoneNow === 'above') {
+                            Price has run above the zone: buying now gives only
+                            {{ rewardToRisk(p) | number: '1.1-1' }} : 1. Wait for a dip back into
+                            the zone.
+                          } @else if (zoneNow === 'below') {
+                            Price is under the zone. Wait for it to climb back in before buying.
+                          } @else {
+                            In the zone now: 2 : 1 reward to risk from the middle of the zone.
+                          }
+                          @if (p.stopCapped) {
+                            The swing low is far away, so the stop is capped; consider a smaller
+                            position.
+                          }
+                        </p>
                         <h4>Why it was picked</h4>
                         <ul class="ticks">
                           @for (reason of p.reasons; track reason) {
@@ -260,7 +334,10 @@
                             >RSI <b>{{ p.rsi14 | number: '1.0-0' }}</b></span
                           >
                           <span
-                            >Reward : risk <b>{{ p.rewardToRisk | number: '1.1-1' }}</b></span
+                            >1M <b>{{ p.return1m | number: '1.1-1' }}%</b></span
+                          >
+                          <span
+                            >6M <b>{{ p.return6m | number: '1.1-1' }}%</b></span
                           >
                           <span
                             >Worst fall <b>{{ p.maxDrawdown | number: '1.1-1' }}%</b></span
@@ -306,11 +383,10 @@
   }
 
   <p class="disclaimer">
-    Ranked on past price behaviour, not a promise of profit: even top picks hit their target in
-    under half of past
-    {{ weekly() ? 'weeks' : 'months'
-    }}{{ universe() === 'MIDCAP_SELECT' ? ', and midcaps swing harder than large caps' : '' }}. News
-    flags read headlines only. Use the stop-loss, spread your money, and do your own research. Not
-    investment advice.
+    Setups and buy zones come from past prices, not a promise of profit. Many swing trades hit the
+    stop: a 2 : 1 plan only needs to win about 1 in 3 to break even, so place the stop-loss when you
+    buy and risk only a small part of your capital on each trade{{
+      universe() === 'MIDCAP_SELECT' ? '. Midcaps swing harder than large caps' : ''
+    }}. News flags read headlines only. Do your own research. Not investment advice.
   </p>
 </section>

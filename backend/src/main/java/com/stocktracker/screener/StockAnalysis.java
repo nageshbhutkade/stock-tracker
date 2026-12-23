@@ -24,11 +24,20 @@ import java.util.List;
  * @param atr14          average true range over 14 days, in rupees
  * @param hitRateWeek    % of past start days (last ~2 years) where the close 5 trading days later was 3%+ higher
  * @param hitRateMonth   % of past start days where the close 21 trading days later was 5%+ higher
+ * @param swingLow10     lowest low of the last 10 bars (today included): where a weekly swing stop goes
+ * @param swingLow20     lowest low of the last 20 bars: where a monthly swing stop goes
+ * @param high20         highest high of the 20 bars before today: the level a weekly breakout clears
+ * @param high50         highest high of the 50 bars before today: the level a monthly breakout clears
+ * @param low3           lowest low of the last 3 bars: shows whether price just dipped to its average
+ * @param volumeRatio    today's volume divided by the average of the previous 20 days (1 when unknown)
+ * @param rsiPrev        RSI 14 as of yesterday
+ * @param rsiMin5        lowest RSI 14 over the 5 days before today
  */
 public record StockAnalysis(
         double price, double change1d, double return1m, double return3m, double return6m, double volatility,
         double maxDrawdown1m, double maxDrawdown6m, double rsi14, double sma20, double sma50, double sma200,
-        double atr14, double hitRateWeek, double hitRateMonth) {
+        double atr14, double hitRateWeek, double hitRateMonth, double swingLow10, double swingLow20,
+        double high20, double high50, double low3, double volumeRatio, double rsiPrev, double rsiMin5) {
 
     /** Fewest bars needed: 200-day average plus room for hit-rate windows. */
     public static final int MIN_BARS = 220;
@@ -41,8 +50,13 @@ public record StockAnalysis(
         }
         if (bars.size() < MIN_BARS) return null;
         double[] close = bars.stream().mapToDouble(c -> c.close().doubleValue()).toArray();
+        double[] high = bars.stream().mapToDouble(c -> c.high() != null ? c.high().doubleValue() : c.close().doubleValue())
+                .toArray();
+        double[] low = bars.stream().mapToDouble(c -> c.low() != null ? c.low().doubleValue() : c.close().doubleValue())
+                .toArray();
         int n = close.length;
         double last = close[n - 1];
+        double[] rsi = rsiSeries(close, 14);
 
         return new StockAnalysis(
                 last,
@@ -53,13 +67,50 @@ public record StockAnalysis(
                 volatility(close, 60),
                 maxDrawdown(close, 21),
                 maxDrawdown(close, 126),
-                rsi(close, 14),
+                rsi[n - 1],
                 mean(close, n - 20, n),
                 mean(close, n - 50, n),
                 mean(close, n - 200, n),
                 atr(bars, 14),
                 hitRate(close, 5, 0.03),
-                hitRate(close, 21, 0.05));
+                hitRate(close, 21, 0.05),
+                min(low, n - 10, n),
+                min(low, n - 20, n),
+                max(high, n - 21, n - 1),
+                max(high, n - 51, n - 1),
+                min(low, n - 3, n),
+                volumeRatio(bars),
+                rsi[n - 2],
+                min(rsi, n - 6, n - 1));
+    }
+
+    static double min(double[] v, int from, int to) {
+        double m = Double.POSITIVE_INFINITY;
+        for (int i = from; i < to; i++) m = Math.min(m, v[i]);
+        return m;
+    }
+
+    static double max(double[] v, int from, int to) {
+        double m = Double.NEGATIVE_INFINITY;
+        for (int i = from; i < to; i++) m = Math.max(m, v[i]);
+        return m;
+    }
+
+    /** Last bar's volume over the average of the 20 before it; 1 when volume is missing. */
+    static double volumeRatio(List<Candle> bars) {
+        int n = bars.size();
+        Long today = bars.get(n - 1).volume();
+        double sum = 0;
+        int count = 0;
+        for (int i = n - 21; i < n - 1; i++) {
+            Long v = bars.get(i).volume();
+            if (v != null && v > 0) {
+                sum += v;
+                count++;
+            }
+        }
+        if (today == null || today <= 0 || count == 0) return 1;
+        return today / (sum / count);
     }
 
     static double pct(double now, double before) {
@@ -94,7 +145,11 @@ public record StockAnalysis(
         return worst * 100;
     }
 
-    static double rsi(double[] close, int period) {
+    /** Wilder RSI for every bar (bars before the first full period read 50). */
+    static double[] rsiSeries(double[] close, int period) {
+        double[] out = new double[close.length];
+        java.util.Arrays.fill(out, 50);
+        if (close.length <= period) return out;
         double gain = 0;
         double loss = 0;
         for (int i = 1; i <= period; i++) {
@@ -104,11 +159,17 @@ public record StockAnalysis(
         }
         gain /= period;
         loss /= period;
+        out[period] = rsiValue(gain, loss);
         for (int i = period + 1; i < close.length; i++) {
             double d = close[i] - close[i - 1];
             gain = (gain * (period - 1) + Math.max(d, 0)) / period;
             loss = (loss * (period - 1) + Math.max(-d, 0)) / period;
+            out[i] = rsiValue(gain, loss);
         }
+        return out;
+    }
+
+    private static double rsiValue(double gain, double loss) {
         if (loss == 0) return gain == 0 ? 50 : 100;
         return 100 - 100 / (1 + gain / loss);
     }

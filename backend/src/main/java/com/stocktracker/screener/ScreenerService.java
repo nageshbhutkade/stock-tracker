@@ -43,7 +43,8 @@ public class ScreenerService {
     public record Pick(
             int rank, String key, String symbol, String name, String industry, double price, double change1d,
             double target, double stopLoss, double rewardToRisk, double return1m, double return6m,
-            double volatility, double maxDrawdown, double rsi14, double hitRate, String risk, List<String> reasons) {
+            double volatility, double maxDrawdown, double rsi14, double hitRate, String risk, List<String> reasons,
+            SwingSetup.Setup setup, double buyLow, double buyHigh, boolean stopCapped) {
     }
 
     public record Result(
@@ -195,15 +196,16 @@ public class ScreenerService {
 
     static Pick toPick(Horizon h, int rank, String key, ConstituentService.Constituent info, StockAnalysis a) {
         double price = a.price();
-        double target = price * (1 + h.targetPct / 100);
-        double stop = Math.min(price * (1 - h.minStopPct / 100),
-                Math.max(price * (1 - h.maxStopPct / 100), price - h.stopAtr * a.atr14()));
-        double rewardToRisk = (target - price) / (price - stop);
+        SwingSetup plan = SwingSetup.plan(h, a);
+        double target = plan.target();
+        double stop = plan.stopLoss();
+        double rewardToRisk = plan.rewardToRisk(price);
         double hitRate = h.hitRate(a);
         double drawdown = h.drawdown(a);
         String risk = a.volatility() < h.lowRiskVolatility && drawdown < h.lowRiskDrawdown ? "Low" : "Moderate";
 
         List<String> reasons = new ArrayList<>();
+        reasons.add(plan.reason());
         if (h == Horizon.WEEKLY) {
             reasons.add("Short-term uptrend above 20 & 50-day averages");
             reasons.add(String.format("Gained 3%%+ within a week in %.0f%% of past weeks", hitRate));
@@ -218,7 +220,8 @@ public class ScreenerService {
         String symbol = key.substring(key.indexOf(':') + 1);
         return new Pick(rank, key, symbol, info == null ? symbol : info.name(), info == null ? null : info.industry(),
                 r2(price), r2(a.change1d()), r2(target), r2(stop), r2(rewardToRisk), r2(a.return1m()),
-                r2(a.return6m()), r2(a.volatility()), r2(drawdown), r2(a.rsi14()), r2(hitRate), risk, reasons);
+                r2(a.return6m()), r2(a.volatility()), r2(drawdown), r2(a.rsi14()), r2(hitRate), risk, reasons,
+                plan.setup(), r2(plan.buyLow()), r2(plan.buyHigh()), plan.stopCapped());
     }
 
     private static double r2(double v) {

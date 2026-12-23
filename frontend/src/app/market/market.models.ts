@@ -46,8 +46,11 @@ export interface ScreenerPick {
   price: number;
   /** % move today. */
   change1d: number;
+  /** Entry + 2× the risk. */
   target: number;
+  /** Just below the recent swing low. */
   stopLoss: number;
+  /** Reward to risk at the scan price: 2 inside the buy zone, lower above it. */
   rewardToRisk: number;
   return1m: number;
   return6m: number;
@@ -59,7 +62,16 @@ export interface ScreenerPick {
   hitRate: number;
   risk: 'Low' | 'Moderate';
   reasons: string[];
+  /** Entry setup the stock shows right now; WAIT means none yet. */
+  setup: SwingSetup;
+  /** Buy zone: the price range to enter in. Stop and target are planned from its middle. */
+  buyLow: number;
+  buyHigh: number;
+  /** True when the swing-low stop was too far away and was capped at the horizon's maximum. */
+  stopCapped: boolean;
 }
+
+export type SwingSetup = 'BREAKOUT' | 'PULLBACK' | 'RSI_BOUNCE' | 'WAIT';
 
 export type Horizon = 'WEEKLY' | 'MONTHLY';
 export type Universe = 'NIFTY50' | 'MIDCAP_SELECT';

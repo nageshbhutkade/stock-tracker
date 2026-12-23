@@ -9,13 +9,14 @@ import java.util.function.ToDoubleFunction;
  */
 public enum Horizon {
 
-    WEEKLY(3, 1.5, 2, 5, 20, 5,
+    WEEKLY(20, 5,
             List.of(
                     "Short-term uptrend: price above its 20-day average, 20-day above 50-day",
                     "Not overbought: RSI 14 between 45 and 65",
                     "Positive 1-month return",
                     "Ranked by 1-month return per unit of risk, past 3%-in-a-week hit rate, small 1-month drawdown and low volatility",
-                    "Target +3%, stop-loss about 1.5× the daily range (ATR) below the price, held about 1 week")) {
+                    "Entry setups: breakout above the 20-day high on 1.5× volume, pullback to the 20-day average, or RSI bounce",
+                    "Stop-loss just below the 10-day swing low (1.5-6% away), target at 2× the risk, held about 1-2 weeks")) {
         @Override
         boolean passes(StockAnalysis a, double maxVolatility) {
             return a.price() > a.sma20() && a.sma20() > a.sma50() && a.rsi14() >= 45 && a.rsi14() <= 65
@@ -39,13 +40,14 @@ public enum Horizon {
         }
     },
 
-    MONTHLY(6, 2, 3, 8, 20, 10,
+    MONTHLY(20, 10,
             List.of(
                     "Uptrend: price above its 50-day average, 50-day above 200-day",
                     "Not overbought: RSI 14 between 40 and 68",
                     "Positive 6-month return",
                     "Ranked by 6-month return per unit of risk, past 5%-in-a-month hit rate, small drawdowns and low volatility",
-                    "Target +6%, stop-loss about 2× the daily range (ATR) below the price, held about 1 month")) {
+                    "Entry setups: breakout above the 50-day high on 1.5× volume, pullback to the 20-day average, or RSI bounce",
+                    "Stop-loss just below the 20-day swing low (2.5-10% away), target at 2× the risk, held about 1 month")) {
         @Override
         boolean passes(StockAnalysis a, double maxVolatility) {
             return a.price() > a.sma50() && a.sma50() > a.sma200() && a.rsi14() >= 40 && a.rsi14() <= 68
@@ -69,23 +71,12 @@ public enum Horizon {
         }
     };
 
-    /** Target gain, % above the price. */
-    final double targetPct;
-    /** Stop-loss distance in ATRs, kept between minStopPct and maxStopPct below the price. */
-    final double stopAtr;
-    final double minStopPct;
-    final double maxStopPct;
     /** "Low" risk needs volatility under this and a drawdown under lowRiskDrawdown. */
     final double lowRiskVolatility;
     final double lowRiskDrawdown;
     final List<String> criteria;
 
-    Horizon(double targetPct, double stopAtr, double minStopPct, double maxStopPct,
-            double lowRiskVolatility, double lowRiskDrawdown, List<String> criteria) {
-        this.targetPct = targetPct;
-        this.stopAtr = stopAtr;
-        this.minStopPct = minStopPct;
-        this.maxStopPct = maxStopPct;
+    Horizon(double lowRiskVolatility, double lowRiskDrawdown, List<String> criteria) {
         this.lowRiskVolatility = lowRiskVolatility;
         this.lowRiskDrawdown = lowRiskDrawdown;
         this.criteria = criteria;

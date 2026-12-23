@@ -1,7 +1,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Horizon, ScreenerPick, Universe } from '../market/market.models';
+import { Horizon, ScreenerPick, SwingSetup, Universe } from '../market/market.models';
 import { MarketService } from '../market/market.service';
 import { ScreenerStore } from '../market/screener.store';
 import { WatchlistStore } from '../market/watchlist.store';
@@ -11,7 +11,25 @@ import { PriceRange } from '../shared/price-range';
 import { SortState, ariaSort, arrow, compare, toggleSort } from '../shared/sort';
 
 type PickSort =
-  'rank' | 'symbol' | 'flag' | 'price' | 'upside' | 'hitRate' | 'trend' | 'volatility' | 'risk';
+  'rank' | 'symbol' | 'flag' | 'setup' | 'price' | 'upside' | 'hitRate' | 'volatility' | 'risk';
+
+/** Where the live price sits against the buy zone. */
+export type ZoneStatus = 'in' | 'above' | 'below';
+
+const SETUPS: Record<SwingSetup, { label: string; hint: string }> = {
+  BREAKOUT: { label: 'Breakout', hint: 'Closed above its recent high on heavy volume' },
+  PULLBACK: { label: 'Pullback', hint: 'Dipped to its moving average and is holding it' },
+  RSI_BOUNCE: { label: 'RSI bounce', hint: 'RSI dipped below 45 and has turned up' },
+  WAIT: { label: 'Wait', hint: 'No entry setup yet: wait for a pullback into the buy zone' },
+};
+
+/** Sort order for the setup column: actionable setups first. */
+const SETUP_ORDER: Record<SwingSetup, number> = {
+  BREAKOUT: 0,
+  PULLBACK: 1,
+  RSI_BOUNCE: 2,
+  WAIT: 3,
+};
 
 /** `param` is the value kept in the address bar, e.g. ?index=midcap&hold=monthly. */
 const UNIVERSES: { id: Universe; param: string; label: string; hint: string }[] = [
@@ -19,8 +37,8 @@ const UNIVERSES: { id: Universe; param: string; label: string; hint: string }[] 
   { id: 'MIDCAP_SELECT', param: 'midcap', label: 'Midcap Select', hint: 'Nifty Midcap Select' },
 ];
 const HORIZONS: { id: Horizon; param: string; label: string; hint: string }[] = [
-  { id: 'WEEKLY', param: 'weekly', label: 'Weekly', hint: '~1 week · +3%' },
-  { id: 'MONTHLY', param: 'monthly', label: 'Monthly', hint: '~1 month · +6%' },
+  { id: 'WEEKLY', param: 'weekly', label: 'Weekly', hint: '~1–2 weeks · 2:1' },
+  { id: 'MONTHLY', param: 'monthly', label: 'Monthly', hint: '~1 month · 2:1' },
 ];
 
 /** Ranked picks for the chosen index and holding period, with news flags and the reasons behind each. */
@@ -39,6 +57,7 @@ export class PicksPanel {
   private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
 
   protected readonly universes = UNIVERSES;
+  protected readonly setups = SETUPS;
   protected readonly horizons = HORIZONS;
   protected readonly universe = signal<Universe>(
     UNIVERSES.find((u) => u.param === this.query.get('index'))?.id ?? 'NIFTY50',
@@ -84,8 +103,9 @@ export class PicksPanel {
     return {
       passed: r?.passed ?? 0,
       scanned: r?.scanned ?? 0,
-      hitRate: avg((p) => p.hitRate),
-      rewardToRisk: avg((p) => p.rewardToRisk),
+      total: picks.length,
+      inZone: picks.filter((p) => p.setup !== 'WAIT' && this.zone(p) === 'in').length,
+      rewardToRisk: avg((p) => this.rewardToRisk(p)),
       good: picks.filter((p) => flags[p.key]?.level === 'GOOD').length,
       bad: picks.filter((p) => flags[p.key]?.level === 'BAD').length,
     };
@@ -96,7 +116,6 @@ export class PicksPanel {
     const s = this.sort();
     if (!s) return list;
     const flags = this.store.flags();
-    const weekly = this.weekly();
     const value = (p: ScreenerPick): number | string => {
       switch (s.by) {
         case 'symbol':
@@ -107,8 +126,8 @@ export class PicksPanel {
           return this.livePrice(p);
         case 'upside':
           return this.upside(p);
-        case 'trend':
-          return weekly ? p.return1m : p.return6m;
+        case 'setup':
+          return (this.zone(p) === 'in' ? 0 : 10) + SETUP_ORDER[p.setup];
         case 'risk':
           return p.risk === 'Low' ? 0 : 1;
         default:
@@ -122,7 +141,7 @@ export class PicksPanel {
   protected readonly ariaSort = (by: PickSort) => ariaSort(this.sort, by);
 
   protected sortBy(by: PickSort): void {
-    toggleSort(this.sort, by, ['rank', 'symbol', 'volatility', 'risk']);
+    toggleSort(this.sort, by, ['rank', 'symbol', 'setup', 'volatility', 'risk']);
   }
 
   protected setUniverse(u: Universe): void {
@@ -150,6 +169,28 @@ export class PicksPanel {
   /** Live tick if the stock is on the watchlist, else the price from the scan. */
   protected livePrice(p: ScreenerPick): number {
     return this.market.quotes()[p.key]?.lastPrice ?? p.price;
+  }
+
+  /** Live price against the buy zone. Between the stop and the zone counts as below. */
+  protected zone(p: ScreenerPick): ZoneStatus {
+    const price = this.livePrice(p);
+    return price > p.buyHigh ? 'above' : price < p.buyLow ? 'below' : 'in';
+  }
+
+  /** Reward to risk if bought at the live price: 2 in the middle of the zone, less above it. */
+  protected rewardToRisk(p: ScreenerPick): number {
+    const price = this.livePrice(p);
+    return price <= p.stopLoss ? 0 : Math.max(0, (p.target - price) / (price - p.stopLoss));
+  }
+
+  /** Middle of the buy zone, which the stop and target are planned from. */
+  protected entry(p: ScreenerPick): number {
+    return (p.buyLow + p.buyHigh) / 2;
+  }
+
+  /** % from an entry at the middle of the zone down to the stop. */
+  protected riskPct(p: ScreenerPick): number {
+    return (1 - p.stopLoss / this.entry(p)) * 100;
   }
 
   /** % from the live price to the target. */

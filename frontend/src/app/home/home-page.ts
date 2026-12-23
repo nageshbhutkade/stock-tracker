@@ -29,7 +29,7 @@ import { WatchlistPanel } from '../watchlist/watchlist-panel';
         </span>
         <div>
           <h1>Stock Tracker</h1>
-          <p class="sub">Low-risk NSE picks · weekly &amp; monthly holds</p>
+          <p class="sub">Swing-trade picks for NSE · weekly &amp; monthly holds</p>
         </div>
       </div>
       <div class="badges">

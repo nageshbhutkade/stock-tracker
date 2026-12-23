@@ -83,8 +83,9 @@ class ScreenerServiceTest {
         assertThat(top.name()).isEqualTo("Steady Ltd.");
         assertThat(top.industry()).isEqualTo("Capital Goods");
         assertThat(picks.get(1).name()).isEqualTo("CHOPPY"); // no constituent info: falls back to the symbol
-        assertThat(top.target()).isCloseTo(top.price() * 1.06, within(0.01));
-        assertThat(top.stopLoss()).isBetween(top.price() * 0.92 - 0.01, top.price() * 0.97 + 0.01);
+        assertTwoToOne(top);
+        assertThat(top.setup()).isNotNull();
+        assertThat(top.reasons().get(0)).isNotBlank();
     }
 
     @Test
@@ -109,12 +110,46 @@ class ScreenerServiceTest {
     }
 
     @Test
-    void weeklyUsesSmallerTargetAndTighterStop() {
+    void weeklyPlanIsTwoToOneWithAStopBelowTheBuyZone() {
         StockAnalysis steady = StockAnalysis.of(bars(trend(500, 0.15, 0.4)));
         ScreenerService.Pick p = ScreenerService.toPick(Horizon.WEEKLY, 1, "NSE:STEADY", null, steady);
 
-        assertThat(p.target()).isCloseTo(p.price() * 1.03, within(0.01));
-        assertThat(p.stopLoss()).isBetween(p.price() * 0.95 - 0.01, p.price() * 0.98 + 0.01);
+        assertTwoToOne(p);
+        assertThat(p.stopLoss()).isLessThan(p.buyLow());
+        assertThat(p.buyLow()).isLessThan(p.buyHigh());
         assertThat(p.hitRate()).isEqualTo(Math.round(steady.hitRateWeek() * 100) / 100.0);
+    }
+
+    @Test
+    void measuresSwingLevelsAndVolume() {
+        double[] c = trend(300, 0.1, 0.4);
+        List<Candle> b = bars(c);
+        // Triple the volume on the last bar.
+        Candle last = b.get(b.size() - 1);
+        b.set(b.size() - 1, new Candle(last.time(), last.open(), last.high(), last.low(), last.close(), 3000L));
+        StockAnalysis a = StockAnalysis.of(b);
+
+        assertThat(a.volumeRatio()).isCloseTo(3.0, within(1e-9));
+        assertThat(a.swingLow10()).isCloseTo(StockAnalysis.min(lows(c), 290, 300), within(1e-9));
+        assertThat(a.high20()).isCloseTo(StockAnalysis.max(highs(c), 279, 299), within(1e-9));
+        assertThat(a.swingLow20()).isLessThanOrEqualTo(a.swingLow10());
+    }
+
+    private static double[] lows(double[] c) {
+        double[] l = new double[c.length];
+        for (int i = 0; i < c.length; i++) l[i] = bd(c[i] * 0.995).doubleValue();
+        return l;
+    }
+
+    private static double[] highs(double[] c) {
+        double[] h = new double[c.length];
+        for (int i = 0; i < c.length; i++) h[i] = bd(c[i] * 1.005).doubleValue();
+        return h;
+    }
+
+    /** Target sits twice the risk above the middle of the buy zone (allowing for rounding to paise). */
+    private static void assertTwoToOne(ScreenerService.Pick p) {
+        double entry = (p.buyLow() + p.buyHigh()) / 2;
+        assertThat(p.target() - entry).isCloseTo(2 * (entry - p.stopLoss()), within(0.05));
     }
 }
