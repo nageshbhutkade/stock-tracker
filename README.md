@@ -32,12 +32,23 @@ every 30 minutes (or on "Rescan") with 2 years of daily prices, about 7 seconds 
 from niftyindices.com (refreshed daily, with a bundled copy as fallback). Midcaps may swing up to 45% a year instead of
 35%; otherwise the strategy is the same. Each index has two holding periods:
 
-- **Weekly** (~1 week, +3% target): price above its 20-day average and the 20-day above the 50-day, RSI 45-65,
+- **Weekly** (~1-2 weeks): price above its 20-day average and the 20-day above the 50-day, RSI 45-65,
   volatility under 35%, positive 1-month return. Ranked by 1-month return per unit of risk, how often it gained 3% in a
-  week, 1-month drawdown and volatility. Stop-loss about 1.5× ATR (2-5% away).
-- **Monthly** (~1 month, +6% target): price above its 50-day average and the 50-day above the 200-day, RSI 40-68,
+  week, 1-month drawdown and volatility.
+- **Monthly** (~1 month): price above its 50-day average and the 50-day above the 200-day, RSI 40-68,
   volatility under 35%, positive 6-month return. Ranked by 6-month return per unit of risk, how often it gained 5% in a
-  month, 6-month drawdown and volatility. Stop-loss about 2× ATR (3-8% away).
+  month, 6-month drawdown and volatility.
+
+Each pick gets a **swing-trade plan**:
+
+- **Setup:** *Breakout* (closed above its 20-day high on the weekly tab, or its 50-day high on monthly, on 1.5x normal
+  volume), *Pullback* (dipped to its 20-day average in the last 3 days and is holding it), *RSI bounce* (RSI fell below
+  45 and has turned up), or *Wait* (no setup yet).
+- **Buy zone:** a price range. The live status shows whether the price is in the zone, above it (wait) or below it.
+- **Stop-loss:** a quarter of the ATR below the recent swing low (10 days weekly, 20 days monthly), kept 1.5-6%
+  (weekly) or 2.5-10% (monthly) from the entry.
+- **Target:** entry plus 2x the risk. Reward:risk is recalculated from the live price, so a stock that has run past
+  its zone shows a worse ratio. Click a row for the full trade plan.
 
 **News flags** (green / red / mixed) appear next to any listed stock (watchlist or either tab). Every 15 minutes the
 backend reads the last 3 days of Google News headlines that name the company, skips market roundups and auto-generated
@@ -74,8 +85,8 @@ Implement `backend/.../marketdata/MarketDataProvider` (two methods), register it
 ## Tests
 
 ```bash
-cd backend && mvn test          # 26 tests
-cd frontend && npx ng test --watch=false   # 5 tests
+cd backend && mvn test          # 39 tests
+cd frontend && npx ng test --watch=false   # 8 tests
 ```
 
 ## Deploy (free)
@@ -95,7 +106,8 @@ automatic HTTPS), protected by a single password. Step-by-step guide: [deploy/DE
 backend/src/main/java/com/stocktracker/
   marketdata/   MarketDataProvider interface, Yahoo, Mock and Groww providers, Candle/Timeframe
   live/         QuotePoller (scheduled fetch + WebSocket push), QuoteCache, HistoryController, MarketHours
-  screener/     StockAnalysis (trend/risk maths), Horizon (weekly/monthly rules), IndexUniverse + ConstituentService
+  screener/     StockAnalysis (trend/risk maths), Horizon (weekly/monthly rules), SwingSetup (entry setup, buy zone,
+                stop and target), IndexUniverse + ConstituentService
                 (Nifty 50, Midcap Select), ScreenerService (parallel scan), /api/screener/all
   news/         GoogleNewsClient, NewsSentiment (headline scoring), NewsService (flags), /api/flags
   watchlist/    Watchlist entity, REST API (/api/watchlist), first-run seed
