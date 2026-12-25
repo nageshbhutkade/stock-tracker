@@ -52,7 +52,11 @@ public class MockMarketDataProvider implements MarketDataProvider {
     @Override
     public List<Candle> history(Instrument instrument, Timeframe timeframe) {
         State s = states.computeIfAbsent(instrument.key(), this::seed);
-        int bars = timeframe == Timeframe.Y2 ? 500 : 150;
+        int bars = switch (timeframe) {
+            case Y5_DAILY -> 1250;
+            case Y2 -> 500;
+            default -> 150;
+        };
         long step = timeframe.barSeconds();
         long end = Instant.now().getEpochSecond() / step * step;
         java.util.Random r = new java.util.Random(instrument.key().hashCode() * 31L + timeframe.ordinal());

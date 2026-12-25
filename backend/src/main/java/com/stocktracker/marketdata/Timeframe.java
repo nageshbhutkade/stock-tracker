@@ -11,7 +11,9 @@ public enum Timeframe {
     M6("6mo", "1d", 86_400),
     Y1("1y", "1d", 86_400),
     Y2("2y", "1d", 86_400),
-    Y5("5y", "1wk", 604_800);
+    Y5("5y", "1wk", 604_800),
+    /** Five years of daily bars: what the setup backtest replays. */
+    Y5_DAILY("5y", "1d", 86_400);
 
     private final String range;
     private final String interval;

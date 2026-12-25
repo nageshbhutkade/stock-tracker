@@ -1,9 +1,11 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { ScreenerOverview, StockFlag } from './market.models';
+import { BacktestReport, PaperTradeReport, ScreenerOverview, StockFlag } from './market.models';
 import { MarketService } from './market.service';
 
 /** How often to re-check news flags. The backend refreshes them every 15 minutes. */
 const FLAG_POLL_MS = 5 * 60_000;
+/** The backtest runs daily and paper trades update after the close: a slow poll is plenty. */
+const SLOW_POLL_MS = 15 * 60_000;
 /** While a scan is running, how often to ask whether it has finished. */
 const SCAN_POLL_MS = 2_500;
 
@@ -17,6 +19,8 @@ export class ScreenerStore {
 
   readonly overview = signal<ScreenerOverview | null>(null);
   readonly flags = signal<Record<string, StockFlag>>({});
+  readonly backtest = signal<BacktestReport | null>(null);
+  readonly paperTrades = signal<PaperTradeReport | null>(null);
   /** Set when the backend can't be reached. */
   readonly offline = signal(false);
   /** True while a scan is running, including one the user just asked for. */
@@ -25,14 +29,20 @@ export class ScreenerStore {
   private readonly requested = signal(false);
   private scanTimer?: ReturnType<typeof setTimeout>;
   private readonly flagTimer: ReturnType<typeof setInterval>;
+  private readonly slowTimer: ReturnType<typeof setInterval>;
+  private backtestTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     this.load();
     this.loadFlags();
+    this.loadSlow();
     this.flagTimer = setInterval(() => this.loadFlags(), FLAG_POLL_MS);
+    this.slowTimer = setInterval(() => this.loadSlow(), SLOW_POLL_MS);
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.scanTimer);
+      clearTimeout(this.backtestTimer);
       clearInterval(this.flagTimer);
+      clearInterval(this.slowTimer);
     });
   }
 
@@ -68,6 +78,19 @@ export class ScreenerStore {
   private schedule(): void {
     clearTimeout(this.scanTimer);
     this.scanTimer = setTimeout(() => this.load(), SCAN_POLL_MS);
+  }
+
+  /** Backtest and paper trades. The first backtest takes about a minute, so check back until it is ready. */
+  private loadSlow(): void {
+    this.market.setupBacktest().subscribe({
+      next: (b) => {
+        this.backtest.set(b);
+        clearTimeout(this.backtestTimer);
+        if (b.status === 'running') this.backtestTimer = setTimeout(() => this.loadSlow(), 20_000);
+      },
+      error: () => {},
+    });
+    this.market.paperTrades().subscribe({ next: (p) => this.paperTrades.set(p), error: () => {} });
   }
 
   private loadFlags(): void {

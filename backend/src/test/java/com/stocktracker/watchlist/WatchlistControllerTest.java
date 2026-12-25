@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:test;DB_CLOSE_DELAY=-1",
         "marketdata.provider=mock",
-        "news.initial-delay=3600000",
+        "news.initial-delay=3600000", "backtest.initial-delay=3600000", "papertrade.initial-delay=3600000",
         "screener.download-constituents=false"})
 class WatchlistControllerTest {
 

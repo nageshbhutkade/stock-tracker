@@ -215,6 +215,11 @@ input {
     border-color: var(--down-line);
     background: var(--down-bg);
   }
+  &.warn {
+    color: #fbbf24;
+    border-color: var(--warn-line);
+    background: var(--warn-bg);
+  }
 }
 .disclaimer {
   margin: 16px 0 0;

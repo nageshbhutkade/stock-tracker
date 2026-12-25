@@ -118,6 +118,18 @@
     color: var(--muted);
   }
 }
+.notice.gate,
+.notice.tested {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  b {
+    color: var(--text);
+  }
+}
+.notice.gate b {
+  color: inherit;
+}
 .c-setup {
   min-width: 150px;
   .zone {

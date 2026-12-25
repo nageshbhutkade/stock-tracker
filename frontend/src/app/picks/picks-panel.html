@@ -66,10 +66,15 @@
           {{ s.passed }}<small> / {{ s.scanned || '–' }}</small>
         </dd>
       </div>
-      <div title="Picks with an entry setup whose live price is inside the buy zone">
+      <div
+        title="Picks with an entry setup whose live price is inside the buy zone, in an up market"
+      >
         <dt>Ready to buy</dt>
         <dd>
-          {{ s.inZone }}<small> / {{ s.total || '–' }} in buy zone</small>
+          {{ s.inZone
+          }}<small>
+            / {{ s.total || '–' }} {{ marketUp() ? 'in buy zone' : '· market weak' }}</small
+          >
         </dd>
       </div>
       <div title="Average reward to risk if bought at the live price">
@@ -84,6 +89,40 @@
         </dd>
       </div>
     </dl>
+
+    @if (result()?.computedAt) {
+      @if (!marketUp()) {
+        <p class="notice warn gate">
+          <b>Market weak: no new trades.</b> Only {{ result()!.breadth | number: '1.0-0' }}% of
+          {{ result()!.universeLabel }} stocks are above their 200-day average (60% needed).
+          @if (tested(); as t) {
+            In the past 5 years, setups taken in a market like this averaged
+            {{ t.marketWeak.avgReturnPct | number: '1.1-1' }}% per trade, against
+            {{ t.marketWeak.avgBenchmarkPct | number: '1.1-1' }}% for simply holding the index.
+          }
+          Wait until it recovers.
+        </p>
+      }
+      @if (tested(); as t) {
+        @let m = t.marketUp;
+        <p class="notice tested">
+          <b>Tested on 5 years:</b> {{ m.trades }} past "ready to buy" trades in an up market
+          averaged
+          <b
+            >{{ m.avgReturnPct > 0 ? '+' : '' }}{{ m.avgReturnPct | number: '1.2-2' }}% per trade</b
+          >
+          (won {{ m.winRate | number: '1.0-0' }}%, about {{ m.avgDays | number: '1.0-0' }} days
+          each), against
+          <b>{{ m.avgBenchmarkPct > 0 ? '+' : '' }}{{ m.avgBenchmarkPct | number: '1.2-2' }}%</b>
+          for holding the whole index over the same days.
+          @if (m.avgReturnPct < m.avgBenchmarkPct) {
+            An index fund did better: treat these as optional trades, not an edge.
+          }
+        </p>
+      } @else if (store.backtest()?.status === 'running') {
+        <p class="notice tested muted">Testing these setups on 5 years of prices…</p>
+      }
+    }
 
     @if (!result() || (result()!.status === 'running' && !result()!.picks.length)) {
       <div class="skeleton" aria-busy="true" aria-label="Analysing stocks">
@@ -218,7 +257,7 @@
                     ₹{{ p.buyLow | number: '1.0-0' }}–{{ p.buyHigh | number: '1.0-0' }}
                     <span
                       class="zone-status"
-                      [class.pos]="zoneNow === 'in' && p.setup !== 'WAIT'"
+                      [class.pos]="zoneNow === 'in' && p.setup !== 'WAIT' && marketUp()"
                       [class.warn]="zoneNow === 'above'"
                       [class.muted]="
                         zoneNow === 'below' || (zoneNow === 'in' && p.setup === 'WAIT')
@@ -226,7 +265,13 @@
                     >
                       @switch (zoneNow) {
                         @case ('in') {
-                          {{ p.setup === 'WAIT' ? 'in zone, no setup' : '● in zone' }}
+                          {{
+                            p.setup === 'WAIT'
+                              ? 'in zone, no setup'
+                              : marketUp()
+                                ? '● in zone'
+                                : 'in zone · market weak'
+                          }}
                         }
                         @case ('above') {
                           above, wait
@@ -302,8 +347,55 @@
                             </dd>
                           </div>
                         </dl>
+
+                        @if (result()?.computedAt) {
+                          @if (!marketUp()) {
+                            <p class="notice warn gate">
+                              <b>Market weak: no new trades.</b> Only
+                              {{ result()!.breadth | number: '1.0-0' }}% of
+                              {{ result()!.universeLabel }} stocks are above their 200-day average
+                              (60% needed).
+                              @if (tested(); as t) {
+                                In the past 5 years, setups taken in a market like this averaged
+                                {{ t.marketWeak.avgReturnPct | number: '1.1-1' }}% per trade,
+                                against {{ t.marketWeak.avgBenchmarkPct | number: '1.1-1' }}% for
+                                simply holding the index.
+                              }
+                              Wait until it recovers.
+                            </p>
+                          }
+                          @if (tested(); as t) {
+                            @let m = t.marketUp;
+                            <p class="notice tested">
+                              <b>Tested on 5 years:</b> {{ m.trades }} past "ready to buy" trades in
+                              an up market averaged
+                              <b
+                                >{{ m.avgReturnPct > 0 ? '+' : ''
+                                }}{{ m.avgReturnPct | number: '1.2-2' }}% per trade</b
+                              >
+                              (won {{ m.winRate | number: '1.0-0' }}%, about
+                              {{ m.avgDays | number: '1.0-0' }} days each), against
+                              <b
+                                >{{ m.avgBenchmarkPct > 0 ? '+' : ''
+                                }}{{ m.avgBenchmarkPct | number: '1.2-2' }}%</b
+                              >
+                              for holding the whole index over the same days.
+                              @if (m.avgReturnPct < m.avgBenchmarkPct) {
+                                An index fund did better: treat these as optional trades, not an
+                                edge.
+                              }
+                            </p>
+                          } @else if (store.backtest()?.status === 'running') {
+                            <p class="notice tested muted">
+                              Testing these setups on 5 years of prices…
+                            </p>
+                          }
+                        }
                         <p class="plan-note">
-                          @if (p.setup === 'WAIT') {
+                          @if (!marketUp()) {
+                            The market is weak: setups like this lost money in such conditions in
+                            the past. Skip new trades until it recovers.
+                          } @else if (p.setup === 'WAIT') {
                             No entry signal yet. Wait for the price to pull back into the buy zone
                             and hold there.
                           } @else if (livePrice(p) >= p.target) {

@@ -86,6 +86,83 @@ export interface ScreenerResult {
   passed: number;
   picks: ScreenerPick[];
   criteria: string[];
+  /** % of the index's stocks above their 200-day average. */
+  breadth: number;
+  /** Breadth of 60%+: the only check that improved the setups on past data. */
+  marketUp: boolean;
+}
+
+/** How a group of past "ready to buy" trades ended. Returns are averages per trade after costs. */
+export interface BacktestStats {
+  trades: number;
+  winRate: number;
+  targetRate: number;
+  stopRate: number;
+  timeoutRate: number;
+  /** Average result in multiples of the planned risk. */
+  avgR: number;
+  avgReturnPct: number;
+  /** What holding every index stock made over the same days. */
+  avgBenchmarkPct: number;
+  avgDays: number;
+}
+
+export interface SetupBacktestResult {
+  universe: Universe;
+  horizon: Horizon;
+  from: string | null;
+  to: string | null;
+  maxHoldDays: number;
+  overall: BacktestStats;
+  marketUp: BacktestStats;
+  marketWeak: BacktestStats;
+  bySetup: Partial<Record<SwingSetup, BacktestStats>>;
+}
+
+export interface BacktestReport {
+  status: 'running' | 'ready' | 'unavailable';
+  computedAt: string | null;
+  results: Partial<Record<Universe, Partial<Record<Horizon, SetupBacktestResult>>>>;
+}
+
+export type PaperTradeStatus = 'WAITING' | 'MISSED' | 'OPEN' | 'TARGET' | 'STOP' | 'TIME';
+
+/** One recorded "ready to buy" suggestion and how it is turning out. */
+export interface PaperTrade {
+  id: number;
+  universe: Universe;
+  horizon: Horizon;
+  instrumentKey: string;
+  symbol: string;
+  setup: SwingSetup;
+  signalDay: string;
+  signalPrice: number;
+  buyLow: number;
+  buyHigh: number;
+  stopLoss: number;
+  target: number;
+  status: PaperTradeStatus;
+  entryDay: string | null;
+  entryPrice: number | null;
+  exitDay: string | null;
+  exitPrice: number | null;
+  lastPrice: number | null;
+  daysHeld: number;
+  resultR: number | null;
+  returnPct: number | null;
+}
+
+export interface PaperTradeReport {
+  summary: {
+    closed: number;
+    winRate: number;
+    avgR: number;
+    avgReturnPct: number;
+    open: number;
+    waiting: number;
+    missed: number;
+  };
+  trades: PaperTrade[];
 }
 
 /** Why a stock was flagged: a recent headline, or a sudden price move. */

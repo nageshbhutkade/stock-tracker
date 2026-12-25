@@ -5,9 +5,11 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { AuthStore } from './auth';
 import {
+  BacktestReport,
   ConnectionState,
   Exchange,
   MarketStatus,
+  PaperTradeReport,
   Quote,
   ScreenerOverview,
   StockFlag,
@@ -70,6 +72,16 @@ export class MarketService {
   /** Green/red news flags by stock key; stocks with nothing notable are absent. */
   flags(): Observable<Record<string, StockFlag>> {
     return this.http.get<Record<string, StockFlag>>(`${this.api}/flags`);
+  }
+
+  /** How the swing setups did on 5 years of past prices (refreshed daily). */
+  setupBacktest(): Observable<BacktestReport> {
+    return this.http.get<BacktestReport>(`${this.api}/screener/backtest`);
+  }
+
+  /** The dashboard's own track record of "ready to buy" suggestions. */
+  paperTrades(): Observable<PaperTradeReport> {
+    return this.http.get<PaperTradeReport>(`${this.api}/screener/paper-trades`);
   }
 
   /** Ask the backend to re-scan now; poll screener() for the new result. */

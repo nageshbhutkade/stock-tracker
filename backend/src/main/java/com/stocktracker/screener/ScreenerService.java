@@ -1,5 +1,6 @@
 package com.stocktracker.screener;
 
+import com.stocktracker.marketdata.Candle;
 import com.stocktracker.marketdata.Exchange;
 import com.stocktracker.marketdata.Instrument;
 import com.stocktracker.marketdata.MarketDataProvider;
@@ -49,7 +50,7 @@ public class ScreenerService {
 
     public record Result(
             IndexUniverse universe, String universeLabel, Horizon horizon, String status, Instant computedAt,
-            int scanned, int passed, List<Pick> picks, List<String> criteria) {
+            int scanned, int passed, List<Pick> picks, List<String> criteria, double breadth, boolean marketUp) {
     }
 
     /** Everything the page needs in one response: every index, every horizon. */
@@ -59,11 +60,14 @@ public class ScreenerService {
     private final MarketDataProvider provider;
     private final ConstituentService constituents;
     private final ScreenerProperties props;
+    private final PaperTradeService paperTrades;
     private final ExecutorService pool;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final Map<IndexUniverse, Map<Horizon, Result>> latest = new EnumMap<>(IndexUniverse.class);
 
-    public ScreenerService(MarketDataProvider provider, ConstituentService constituents, ScreenerProperties props) {
+    public ScreenerService(MarketDataProvider provider, ConstituentService constituents, ScreenerProperties props,
+                           PaperTradeService paperTrades) {
+        this.paperTrades = paperTrades;
         this.provider = provider;
         this.constituents = constituents;
         this.props = props;
@@ -75,7 +79,7 @@ public class ScreenerService {
         for (IndexUniverse u : IndexUniverse.values()) {
             Map<Horizon, Result> byHorizon = new EnumMap<>(Horizon.class);
             for (Horizon h : Horizon.values()) {
-                byHorizon.put(h, new Result(u, u.label(), h, "running", null, 0, 0, List.of(), criteria(u, h)));
+                byHorizon.put(h, new Result(u, u.label(), h, "running", null, 0, 0, List.of(), criteria(u, h), 0, false));
             }
             latest.put(u, byHorizon);
         }
@@ -129,13 +133,18 @@ public class ScreenerService {
     private Map<Horizon, Result> scan(IndexUniverse u) {
         List<ConstituentService.Constituent> stocks = constituents.constituents(u);
         Map<String, StockAnalysis> analysed = new ConcurrentHashMap<>();
+        Map<String, Long> lastBar = new ConcurrentHashMap<>();
         List<CompletableFuture<Void>> jobs = new ArrayList<>();
         for (ConstituentService.Constituent c : stocks) {
             jobs.add(CompletableFuture.runAsync(() -> {
                 Instrument instrument = new Instrument(Exchange.NSE, c.symbol());
                 try {
-                    StockAnalysis a = StockAnalysis.of(provider.history(instrument, Timeframe.Y2));
-                    if (a != null) analysed.put(instrument.key(), a);
+                    List<Candle> candles = provider.history(instrument, Timeframe.Y2);
+                    StockAnalysis a = StockAnalysis.of(candles);
+                    if (a != null) {
+                        analysed.put(instrument.key(), a);
+                        lastBar.put(instrument.key(), candles.get(candles.size() - 1).time());
+                    }
                 } catch (RuntimeException e) {
                     log.warn("Screener skipped {}: {}", instrument.key(), e.getMessage());
                 }
@@ -147,12 +156,15 @@ public class ScreenerService {
         Map<String, ConstituentService.Constituent> info = new HashMap<>();
         stocks.forEach(c -> info.put("NSE:" + c.symbol(), c));
         Instant now = Instant.now();
+        double breadth = SetupBacktest.breadth(analysed.values());
+        boolean marketUp = breadth >= SetupBacktest.MARKET_BREADTH;
         Map<Horizon, Result> out = new EnumMap<>(Horizon.class);
         for (Horizon h : Horizon.values()) {
             List<Pick> picks = rank(u, h, analysed, info, props.picks());
             int passed = (int) analysed.values().stream().filter(a -> h.passes(a, u.maxVolatility())).count();
             out.put(h, new Result(u, u.label(), h, analysed.isEmpty() ? "unavailable" : "ready", now,
-                    analysed.size(), passed, picks, criteria(u, h)));
+                    analysed.size(), passed, picks, criteria(u, h), Math.round(breadth * 10) / 10.0, marketUp));
+            if (!analysed.isEmpty()) paperTrades.onScan(u, h, picks, marketUp, lastBar);
             log.info("Screener {} {}: scanned {}, {} passed, top {}", u, h, analysed.size(), passed,
                     picks.stream().map(Pick::symbol).toList());
         }

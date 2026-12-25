@@ -50,6 +50,18 @@ Each pick gets a **swing-trade plan**:
 - **Target:** entry plus 2x the risk. Reward:risk is recalculated from the live price, so a stock that has run past
   its zone shows a worse ratio. Click a row for the full trade plan.
 
+**Tested, not assumed.** Once a day the backend replays these exact rules over 5 years of daily prices
+(`/api/screener/backtest`): every past "ready to buy" pick is bought at the next open and sold at its stop, target or
+holding limit (10 trading days weekly, 25 monthly), after 0.25% costs, and compared with holding every index stock over
+the same days. Each tab shows the result in one line. In December 2026 the trades made a little less than the index
+on every tab, so the page says so. Of the extra checks tested (market, sector, relative strength, volume, 200-day
+average), only the **market check** helped consistently. When fewer than 60% of an index's stocks are above their
+200-day average, nothing counts as ready to buy and the tab says "Market weak: no new trades".
+
+**Track record.** After each close, the day's ready-to-buy picks (in an up market) are saved as paper trades and
+followed with the same rules until they hit the target, the stop or the time limit. The panel shows each trade and the
+running win rate and average result, so you can see how the suggestions do in today's market before using real money.
+
 **News flags** (green / red / mixed) appear next to any listed stock (watchlist or either tab). Every 15 minutes the
 backend reads the last 3 days of Google News headlines that name the company, skips market roundups and auto-generated
 recaps, scores each headline from a list of finance terms, and adds any 3%+ move in a day. Only strong signals raise a
@@ -85,7 +97,7 @@ Implement `backend/.../marketdata/MarketDataProvider` (two methods), register it
 ## Tests
 
 ```bash
-cd backend && mvn test          # 39 tests
+cd backend && mvn test          # 48 tests
 cd frontend && npx ng test --watch=false   # 8 tests
 ```
 

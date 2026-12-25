@@ -74,6 +74,15 @@ export class PicksPanel {
   );
   protected readonly weekly = computed(() => this.horizon() === 'WEEKLY');
 
+  /** Market gate: setups taken in a weak market lost money on past data, so nothing is "ready" then. */
+  protected readonly marketUp = computed(() => this.result()?.marketUp ?? true);
+
+  /** This tab's backtest of "ready to buy" trades taken in an up market. */
+  protected readonly tested = computed(() => {
+    const r = this.store.backtest()?.results[this.universe()]?.[this.horizon()];
+    return r && r.marketUp.trades ? r : null;
+  });
+
   /** Flagged picks per index/horizon, for the badges on the switches. */
   protected readonly flagCount = computed(() => {
     const o = this.store.overview();
@@ -104,7 +113,9 @@ export class PicksPanel {
       passed: r?.passed ?? 0,
       scanned: r?.scanned ?? 0,
       total: picks.length,
-      inZone: picks.filter((p) => p.setup !== 'WAIT' && this.zone(p) === 'in').length,
+      inZone: this.marketUp()
+        ? picks.filter((p) => p.setup !== 'WAIT' && this.zone(p) === 'in').length
+        : 0,
       rewardToRisk: avg((p) => this.rewardToRisk(p)),
       good: picks.filter((p) => flags[p.key]?.level === 'GOOD').length,
       bad: picks.filter((p) => flags[p.key]?.level === 'BAD').length,
@@ -159,7 +170,11 @@ export class PicksPanel {
     this.expanded.set(null);
     const index = UNIVERSES.find((x) => x.id === this.universe())!.param;
     const hold = HORIZONS.find((x) => x.id === this.horizon())!.param;
-    this.router.navigate([], { queryParams: { index, hold }, replaceUrl: true });
+    this.router.navigate([], {
+      queryParams: { index, hold },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   protected toggle(key: string): void {

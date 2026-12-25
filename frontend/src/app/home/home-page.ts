@@ -1,17 +1,29 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { AuthStore } from '../market/auth';
 import { MarketService } from '../market/market.service';
+import { ScreenerStore } from '../market/screener.store';
+import { WatchlistStore } from '../market/watchlist.store';
 import { PicksPanel } from '../picks/picks-panel';
+import { TrackRecordPanel } from '../track-record/track-record-panel';
 import { WatchlistPanel } from '../watchlist/watchlist-panel';
 
-/** The app's one page: header with market status, the picks, then the watchlist. */
+type View = 'picks' | 'track' | 'watchlist';
+
+const TABS: { id: View; label: string }[] = [
+  { id: 'picks', label: 'Top picks' },
+  { id: 'track', label: 'Track record' },
+  { id: 'watchlist', label: 'My watchlist' },
+];
+
+/** The app's one page: header with market status, then tabs for the picks, the track record and the watchlist. */
 @Component({
   selector: 'app-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PicksPanel, WatchlistPanel, FormsModule],
+  imports: [PicksPanel, TrackRecordPanel, WatchlistPanel, FormsModule],
   template: `
     <header class="topbar">
       <div class="brand">
@@ -96,8 +108,37 @@ import { WatchlistPanel } from '../watchlist/watchlist-panel';
       </main>
     } @else {
       <main class="layout">
-        <app-picks-panel />
-        <app-watchlist-panel />
+        <nav class="tabs" role="tablist" aria-label="Sections">
+          @for (t of tabs; track t.id) {
+            <button
+              type="button"
+              role="tab"
+              [id]="'tab-' + t.id"
+              [class.on]="view() === t.id"
+              [attr.aria-selected]="view() === t.id"
+              [attr.aria-controls]="'panel-' + t.id"
+              (click)="show(t.id)"
+            >
+              {{ t.label }}
+              @if (counts()[t.id]; as n) {
+                <span class="count">{{ n }}</span>
+              }
+            </button>
+          }
+        </nav>
+        <div role="tabpanel" [id]="'panel-' + view()" [attr.aria-labelledby]="'tab-' + view()">
+          @switch (view()) {
+            @case ('track') {
+              <app-track-record-panel />
+            }
+            @case ('watchlist') {
+              <app-watchlist-panel />
+            }
+            @default {
+              <app-picks-panel />
+            }
+          }
+        </div>
       </main>
     }
     <footer class="foot">For personal tracking only. Not investment advice.</footer>
@@ -185,6 +226,56 @@ import { WatchlistPanel } from '../watchlist/watchlist-panel';
       max-width: 1280px;
       margin: 0 auto;
     }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      button {
+        all: unset;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px;
+        margin-bottom: -1px;
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--muted);
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+        transition:
+          color 0.15s,
+          border-color 0.15s;
+        &:hover {
+          color: var(--text);
+        }
+        &:focus-visible {
+          outline: 2px solid var(--accent);
+          outline-offset: -2px;
+        }
+        &.on {
+          color: var(--text);
+          border-bottom-color: var(--accent);
+        }
+      }
+    }
+    .count {
+      min-width: 18px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      line-height: 18px;
+      text-align: center;
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .on .count {
+      background: var(--accent);
+      color: #fff;
+    }
     .lock {
       cursor: pointer;
       background: none;
@@ -223,6 +314,35 @@ import { WatchlistPanel } from '../watchlist/watchlist-panel';
 })
 export class HomePage {
   protected readonly market = inject(MarketService);
+  private readonly router = inject(Router);
+  private readonly screener = inject(ScreenerStore);
+  private readonly watchlist = inject(WatchlistStore);
+
+  protected readonly tabs = TABS;
+  /** Selected section, kept in the address bar as ?view=… so refresh and bookmarks keep it. */
+  protected readonly view = signal<View>(
+    TABS.find((t) => t.id === inject(ActivatedRoute).snapshot.queryParamMap.get('view'))?.id ??
+      'picks',
+  );
+
+  /** Small counts on the tabs: active paper trades and watched stocks. */
+  protected readonly counts = computed<Record<View, number>>(() => {
+    const s = this.screener.paperTrades()?.summary;
+    return {
+      picks: 0,
+      track: s ? s.open + s.waiting : 0,
+      watchlist: this.watchlist.entries().length,
+    };
+  });
+
+  protected show(view: View): void {
+    this.view.set(view);
+    this.router.navigate([], {
+      queryParams: { view: view === 'picks' ? null : view },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
   protected readonly auth = inject(AuthStore);
   protected password = '';
   protected readonly status = toSignal(this.market.status().pipe(catchError(() => of(null))), {
